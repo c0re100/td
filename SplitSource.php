@@ -373,6 +373,7 @@ function split_file($file, $chunks, $undo) {
             'GroupCallMessage[^A-Z]' => 'GroupCallMessage',
             'GroupCallMessageLimit' => 'GroupCallMessageLimit',
             'hashtag_hints[_(-](?![.]get[(][)])|HashtagHints' => 'HashtagHints',
+            'InlineMessageContent' => 'InlineMessageContent',
             'inline_message_manager[_(-](?![.]get[(][)])|InlineMessageManager' => 'InlineMessageManager',
             'inline_queries_manager[_(-](?![.]get[(][)])|InlineQueriesManager' => 'InlineQueriesManager',
             'InputBusinessChatLink' => 'InputBusinessChatLink',
@@ -489,6 +490,7 @@ function split_file($file, $chunks, $undo) {
             'ToDoItem' => 'ToDoItem',
             'ToDoList' => 'ToDoList',
             'TonAmount' => 'TonAmount',
+            'ton_wallet_manager[_(-](?![.]get[(][)])|TonWalletManager' => 'TonWalletManager',
             'TopDialogCategory|get_top_dialog_category' => 'TopDialogCategory',
             'top_dialog_manager[_(-](?![.]get[(][)])|TopDialogManager' => 'TopDialogManager',
             'translation_manager[_(-](?![.]get[(][)])|TranslationManager' => 'TranslationManager',
@@ -507,7 +509,8 @@ function split_file($file, $chunks, $undo) {
             'WebDomainException' => 'WebDomainException',
             'WebPageId(Hash)?' => 'WebPageId',
             'web_pages_manager[_(-](?![.]get[(][)])|WebPagesManager' => 'WebPagesManager',
-            'welcome_message_manager[_(-](?![.]get[(][)])|WelcomeMessageManager' => 'WelcomeMessageManager');
+            'welcome_message_manager[_(-](?![.]get[(][)])|WelcomeMessageManager' => 'WelcomeMessageManager',
+            'widget_manager[_(-](?![.]get[(][)])|WidgetManager' => 'WidgetManager');
 
         foreach ($td_methods as $pattern => $header) {
             if (strpos($cpp_name, $header) !== false) {
