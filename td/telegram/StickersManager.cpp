@@ -1582,10 +1582,8 @@ class SendAnimatedEmojiClicksQuery final : public Td::ResultHandler {
 template <class StorerT>
 void StickersManager::FoundStickers::store(StorerT &storer) const {
   StickersManager *stickers_manager = storer.context()->td().get_actor_unsafe()->stickers_manager_.get();
-  td::store(narrow_cast<int32>(sticker_ids_.size()), storer);
-  for (auto sticker_id : sticker_ids_) {
-    stickers_manager->store_sticker(sticker_id, false, storer, "FoundStickers");
-  }
+  td::store(sticker_ids_, storer,
+            [&](FileId sticker_id) { stickers_manager->store_sticker(sticker_id, false, storer, "FoundStickers"); });
   td::store(cache_time_, storer);
   store_time(next_reload_time_, storer);
 }
@@ -1593,11 +1591,7 @@ void StickersManager::FoundStickers::store(StorerT &storer) const {
 template <class ParserT>
 void StickersManager::FoundStickers::parse(ParserT &parser) {
   StickersManager *stickers_manager = parser.context()->td().get_actor_unsafe()->stickers_manager_.get();
-  int32 size = parser.fetch_int();
-  sticker_ids_.resize(size);
-  for (auto &sticker_id : sticker_ids_) {
-    sticker_id = stickers_manager->parse_sticker(false, parser);
-  }
+  td::parse(sticker_ids_, parser, [&] { return stickers_manager->parse_sticker(false, parser); });
   td::parse(cache_time_, parser);
   parse_time(next_reload_time_, parser);
 }
@@ -1614,20 +1608,15 @@ class StickersManager::StickerListLogEvent {
   template <class StorerT>
   void store(StorerT &storer) const {
     StickersManager *stickers_manager = storer.context()->td().get_actor_unsafe()->stickers_manager_.get();
-    td::store(narrow_cast<int32>(sticker_ids.size()), storer);
-    for (auto sticker_id : sticker_ids) {
+    td::store(sticker_ids, storer, [&](FileId sticker_id) {
       stickers_manager->store_sticker(sticker_id, false, storer, "StickerListLogEvent");
-    }
+    });
   }
 
   template <class ParserT>
   void parse(ParserT &parser) {
     StickersManager *stickers_manager = parser.context()->td().get_actor_unsafe()->stickers_manager_.get();
-    int32 size = parser.fetch_int();
-    sticker_ids.resize(size);
-    for (auto &sticker_id : sticker_ids) {
-      sticker_id = stickers_manager->parse_sticker(false, parser);
-    }
+    td::parse(sticker_ids, parser, [&] { return stickers_manager->parse_sticker(false, parser); });
   }
 };
 
@@ -1945,10 +1934,10 @@ void StickersManager::on_load_special_sticker_set(const SpecialStickerSetType &t
 
     // failed to load the special sticker set; repeat after some time
     create_actor<SleepActor>("RetryLoadSpecialStickerSetActor", Random::fast(300, 600),
-                             PromiseCreator::lambda([actor_id = actor_id(this), type](Unit) mutable {
+                             [actor_id = actor_id(this), type]() mutable {
                                send_closure(actor_id, &StickersManager::load_special_sticker_set_by_type,
                                             std::move(type));
-                             }))
+                             })
         .release();
     return;
   }
@@ -6895,12 +6884,12 @@ void StickersManager::choose_animated_emoji_click_sticker(const StickerSet *stic
     next_click_animated_emoji_message_time_ = now + MIN_ANIMATED_EMOJI_CLICK_DELAY;
     promise.set_value(get_sticker_object(result.second, false, true));
   } else {
-    create_actor<SleepActor>("SendClickAnimatedEmojiMessageResponse", next_click_animated_emoji_message_time_ - now,
-                             PromiseCreator::lambda([actor_id = actor_id(this), sticker_id = result.second,
-                                                     promise = std::move(promise)](Unit) mutable {
-                               send_closure(actor_id, &StickersManager::send_click_animated_emoji_message_response,
-                                            sticker_id, std::move(promise));
-                             }))
+    create_actor<SleepActor>(
+        "SendClickAnimatedEmojiMessageResponse", next_click_animated_emoji_message_time_ - now,
+        [actor_id = actor_id(this), sticker_id = result.second, promise = std::move(promise)]() mutable {
+          send_closure(actor_id, &StickersManager::send_click_animated_emoji_message_response, sticker_id,
+                       std::move(promise));
+        })
         .release();
     next_click_animated_emoji_message_time_ += MIN_ANIMATED_EMOJI_CLICK_DELAY;
   }
@@ -7111,10 +7100,10 @@ void StickersManager::schedule_update_animated_emoji_clicked(const StickerSet *s
       return;
     }
     create_actor<SleepActor>("SendUpdateAnimatedEmojiClicked", start_time + click.second - now,
-                             PromiseCreator::lambda([actor_id = actor_id(this), message_full_id, sticker_id](Unit) {
+                             [actor_id = actor_id(this), message_full_id, sticker_id] {
                                send_closure(actor_id, &StickersManager::send_update_animated_emoji_clicked,
                                             message_full_id, sticker_id);
-                             }))
+                             })
         .release();
   }
   next_update_animated_emoji_clicked_time_ = start_time + clicks.back().second + MIN_ANIMATED_EMOJI_CLICK_DELAY;

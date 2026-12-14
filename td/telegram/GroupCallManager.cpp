@@ -2925,13 +2925,12 @@ void GroupCallManager::finish_check_group_call_is_joined(InputGroupCallId input_
   }
 
   if (group_call->is_conference) {
-    create_actor<SleepActor>(
-        "SyncConferenceCallParticipantsActor", 1.0,
-        PromiseCreator::lambda([actor_id = actor_id(this), input_group_call_id,
-                                blockchain_participant_ids = group_call->blockchain_participant_ids](Unit) mutable {
-          send_closure(actor_id, &GroupCallManager::sync_conference_call_participants, input_group_call_id,
-                       std::move(blockchain_participant_ids));
-        }))
+    create_actor<SleepActor>("SyncConferenceCallParticipantsActor", 1.0,
+                             [actor_id = actor_id(this), input_group_call_id,
+                              blockchain_participant_ids = group_call->blockchain_participant_ids]() mutable {
+                               send_closure(actor_id, &GroupCallManager::sync_conference_call_participants,
+                                            input_group_call_id, std::move(blockchain_participant_ids));
+                             })
         .release();
   }
 
@@ -4214,10 +4213,10 @@ int32 GroupCallManager::cancel_join_group_call_request(InputGroupCallId input_gr
   }
   tde2e_api::key_destroy(it->second->private_key_id);
   tde2e_api::key_destroy(it->second->public_key_id);
-  it->second->promise.set_error(200, "Canceled");
-  auto audio_source = it->second->audio_source;
+  auto request = std::move(it->second);
   pending_join_requests_.erase(it);
-  return audio_source;
+  request->promise.set_error(200, "Canceled");
+  return request->audio_source;
 }
 
 int32 GroupCallManager::cancel_join_group_call_presentation_request(InputGroupCallId input_group_call_id) {
@@ -4230,10 +4229,10 @@ int32 GroupCallManager::cancel_join_group_call_presentation_request(InputGroupCa
   if (!it->second->query_ref.empty()) {
     cancel_query(it->second->query_ref);
   }
-  it->second->promise.set_error(200, "Canceled");
-  auto audio_source = it->second->audio_source;
+  auto request = std::move(it->second);
   pending_join_presentation_requests_.erase(it);
-  return audio_source;
+  request->promise.set_error(200, "Canceled");
+  return request->audio_source;
 }
 
 void GroupCallManager::get_group_call_streams(GroupCallId group_call_id,
@@ -5130,17 +5129,19 @@ void GroupCallManager::finish_join_group_call(InputGroupCallId input_group_call_
   }
   tde2e_api::key_destroy(it->second->private_key_id);
   tde2e_api::key_destroy(it->second->public_key_id);
-  it->second->promise.set_error(std::move(error));
-  auto as_dialog_id = it->second->as_dialog_id;
+  auto request = std::move(it->second);
   pending_join_requests_.erase(it);
+  request->promise.set_error(std::move(error));
+  auto as_dialog_id = request->as_dialog_id;
 
   if (G()->close_flag()) {
     return;
   }
 
   GroupCall *group_call = get_group_call(input_group_call_id);
+  CHECK(group_call != nullptr);
   bool need_update = false;
-  if (group_call != nullptr && group_call->is_being_joined) {
+  if (group_call->is_being_joined) {
     bool old_is_joined = get_group_call_is_joined(group_call);
     group_call->is_being_joined = false;
     need_update |= old_is_joined != get_group_call_is_joined(group_call);
@@ -5148,7 +5149,6 @@ void GroupCallManager::finish_join_group_call(InputGroupCallId input_group_call_
   group_call->old_messages.clear();
   remove_recent_group_call_speaker(input_group_call_id, as_dialog_id);
   if (try_clear_group_call_participants(input_group_call_id)) {
-    CHECK(group_call != nullptr);
     need_update = true;
   }
   if (need_update && group_call->is_inited) {
@@ -5156,7 +5156,7 @@ void GroupCallManager::finish_join_group_call(InputGroupCallId input_group_call_
   }
   process_group_call_after_join_requests(input_group_call_id, "finish_join_group_call");
 
-  if (group_call != nullptr && group_call->dialog_id.is_valid()) {
+  if (group_call->dialog_id.is_valid()) {
     update_group_call_dialog(group_call, "finish_join_group_call", false);
     td_->dialog_manager_->reload_dialog_info_full(group_call->dialog_id, "finish_join_group_call");
   }
@@ -7177,6 +7177,23 @@ void GroupCallManager::leave_group_call(GroupCallId group_call_id, Promise<Unit>
   td_->create_handler<LeaveGroupCallQuery>(std::move(query_promise))->send(input_group_call_id, audio_source);
 }
 
+void GroupCallManager::on_closing() {
+  for (auto &it : group_calls_) {
+    auto *group_call = it.second.get();
+    CHECK(group_call != nullptr);
+    bool need_update = group_call->is_inited && (get_group_call_is_joined(group_call) || group_call->need_rejoin);
+    cancel_join_group_call_request(it.first, group_call);
+    if (group_call->is_inited && group_call->is_joined) {
+      on_group_call_left_impl(group_call, false, "on_closing");
+      need_update = true;
+    }
+    group_call->need_rejoin = false;
+    if (need_update) {
+      send_update_group_call(group_call, "on_closing");
+    }
+  }
+}
+
 void GroupCallManager::clear_group_call(GroupCall *group_call) {
   if (group_call->is_conference) {
     tde2e_api::key_destroy(group_call->private_key_id);
@@ -8085,7 +8102,7 @@ void GroupCallManager::set_blockchain_participant_ids(GroupCall *group_call, vec
   for (auto participant_id : participant_ids) {
     auto user_id = UserId(participant_id);
     if (user_id.is_valid()) {
-      td_->user_manager_->have_user_force(user_id, "on_call_state_updated");
+      td_->user_manager_->have_user_force(user_id, "set_blockchain_participant_ids");
     }
   }
   send_closure(G()->td(), &Td::send_update,
